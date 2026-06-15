@@ -1,0 +1,2031 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>모두의 OMR - 초등 맞춤형 디지털 답안 시스템</title>
+  
+  <!-- Tailwind CSS & FontAwesome Icons -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
+    
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      background-color: #f8fafc;
+      letter-spacing: -0.02em;
+    }
+    
+    .brand-title {
+      font-family: 'Pretendard', sans-serif;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+    }
+
+    /* 2:1 분할 및 메인 화면용 세련된 스크롤바 스타일 */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 3px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* 마우스 호버 시 세련된 미세 부유 애니메이션 */
+    .hover-lift {
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+    }
+    .hover-lift:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 20px -5px rgba(14, 165, 233, 0.15);
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800">
+
+  <!-- [전역 상단 네비게이션] -->
+  <header class="bg-white border-b border-slate-200 px-8 py-4 flex items-center justify-between shadow-sm shrink-0 z-10">
+    <div class="flex items-center gap-3 cursor-pointer" onclick="goToHome()">
+      <div class="w-10 h-10 bg-slate-900 rounded-xl flex items-center justify-center text-white shadow-md">
+        <i class="fa-solid fa-graduation-cap text-lg"></i>
+      </div>
+      <div>
+        <h1 class="text-lg font-bold tracking-tight flex items-center gap-2">
+          <span class="brand-title text-xl text-slate-900 font-black">모두의 OMR</span>
+          <span class="text-[10px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md font-semibold border border-slate-200">초등 디지털 평가</span>
+        </h1>
+        <p class="text-[9px] text-slate-400">교사에게 채점의 자유를 제공하고, 학생에게는 정확한 마킹 경험을 선사합니다.</p>
+      </div>
+    </div>
+    
+    <!-- 모드 인디케이터 및 시뮬레이션 초기화 -->
+    <div class="flex items-center gap-3">
+      <div id="statusIndicator" class="hidden px-3 py-1 bg-amber-50 border border-amber-200 text-amber-700 rounded-lg text-xs font-semibold items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="statusText">서버 실시간 연결을 시도하는 중입니다...</span>
+      </div>
+      <button onclick="resetMockData()" class="px-3.5 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-100 rounded-lg text-xs font-bold transition flex items-center gap-1">
+        <i class="fa-solid fa-rotate-left"></i> 데이터 리셋
+      </button>
+      <div id="activeModeBadge" class="px-3 py-1.5 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold border border-slate-200">
+        🏠 메인 홈
+      </div>
+    </div>
+  </header>
+
+  <!-- [전역 알림창 토스트] -->
+  <div id="toastMessage" class="fixed top-24 right-6 z-50 transform translate-x-96 transition-transform duration-300 ease-out bg-slate-900 text-white px-5 py-3.5 rounded-xl shadow-xl flex items-center gap-3 max-w-sm">
+    <i id="toastIcon" class="fa-solid fa-info-circle text-sky-400"></i>
+    <p id="toastText" class="text-xs font-medium"></p>
+  </div>
+
+  <!-- [메인 영역] 각 뷰들이 이곳에서 토글됨 -->
+  <main class="flex-1 overflow-hidden relative">
+
+    <!-- ==============================================
+         1. [초기 홈 화면] 공통 진입부
+         ============================================== -->
+    <div id="viewHome" class="absolute inset-0 flex flex-col items-center justify-center p-6 bg-gradient-to-b from-slate-50 to-white overflow-y-auto">
+      <div class="max-w-2xl text-center mb-10">
+        <div class="inline-flex p-3 bg-slate-100 text-slate-800 rounded-2xl mb-4 border border-slate-200 shadow-sm">
+          <i class="fa-solid fa-school text-3xl"></i>
+        </div>
+        <h2 class="brand-title text-4xl font-extrabold text-slate-900 mb-3 tracking-tight">모두의 OMR</h2>
+      </div>
+
+      <!-- 선택 대형 버튼 카드 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-2xl px-4">
+        <!-- 교사 모드 진입 카드 -->
+        <button onclick="attemptTeacherAccess()" class="hover-lift bg-white p-8 rounded-2xl border border-slate-200 hover:border-slate-400 shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between group">
+          <div class="w-12 h-12 bg-slate-950 text-white rounded-xl flex items-center justify-center text-xl group-hover:scale-105 transition-transform">
+            <i class="fa-solid fa-chalkboard-user"></i>
+          </div>
+          <div class="mt-8">
+            <span class="text-[9px] font-bold text-slate-500 tracking-wider uppercase bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">FOR TEACHER</span>
+            <h3 class="text-xl font-bold text-slate-900 mt-2 mb-1">교사 모드</h3>
+          </div>
+          <div class="mt-6 flex items-center text-slate-900 font-bold text-xs gap-1">
+            시험 개설 및 대시보드 원스톱 <i class="fa-solid fa-arrow-right transition-transform group-hover:translate-x-1"></i>
+          </div>
+        </button>
+
+        <!-- 학생 모드 진입 카드 -->
+        <button onclick="switchView('student-login')" class="hover-lift bg-white p-8 rounded-2xl border border-slate-200 hover:border-emerald-400 shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between group">
+          <div class="w-12 h-12 bg-emerald-600 text-white rounded-xl flex items-center justify-center text-xl group-hover:scale-105 transition-transform">
+            <i class="fa-solid fa-user-graduate"></i>
+          </div>
+          <div class="mt-8">
+            <span class="text-[9px] font-bold text-emerald-600 tracking-wider uppercase bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-100">FOR STUDENT</span>
+            <h3 class="text-xl font-bold text-slate-900 mt-2 mb-1">학생 모드</h3>
+          </div>
+          <div class="mt-6 flex items-center text-emerald-600 font-bold text-xs gap-1">
+            시험 입장 및 답안 마킹하기 <i class="fa-solid fa-arrow-right transition-transform group-hover:translate-x-1"></i>
+          </div>
+        </button>
+      </div>
+
+      <div class="mt-16 text-center">
+        <p class="text-[10px] text-slate-400 font-medium">초등 최적화 실시간 디지털 답안 수합 시스템 | 2026학년도 PM 가이드 배포판</p>
+      </div>
+    </div>
+
+
+    <!-- ==============================================
+         2. [교사 모드] 전체 구성 및 레이아웃 (세로 와이드 스택 정렬형)
+         ============================================== -->
+    <div id="viewTeacher" class="hidden absolute inset-0 flex flex-col bg-slate-50 overflow-hidden">
+      
+      <!-- 교사 관리자 헤더 -->
+      <div class="bg-white border-b border-slate-200 px-8 py-3 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3">
+          <span class="p-2 bg-slate-100 text-slate-800 rounded-lg border border-slate-200"><i class="fa-solid fa-sliders"></i></span>
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">평가 제작 및 대시보드 센터</h2>
+            <p class="text-[10px] text-slate-400">교사 김민지 (신길초등학교 5학년 2반)</p>
+          </div>
+        </div>
+        
+        <!-- 단계 탭 내비게이션 -->
+        <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button id="tabBtnSetup" onclick="setTeacherSubView('setup')" class="px-4 py-1.5 text-xs font-bold rounded-lg transition bg-white text-slate-900 shadow-sm">
+            <i class="fa-solid fa-gears mr-1"></i> 1단계: 시험지 및 정답 설정
+          </button>
+          <button id="tabBtnDashboard" onclick="setTeacherSubView('dashboard')" class="px-4 py-1.5 text-xs font-bold rounded-lg transition text-slate-500 hover:text-slate-800">
+            <i class="fa-solid fa-chart-line mr-1"></i> 2단계: 실시간 응시 현황 대시보드
+          </button>
+          <button id="tabBtnGoogleSheet" onclick="setTeacherSubView('googlesheet')" class="px-4 py-1.5 text-xs font-bold rounded-lg transition text-slate-500 hover:text-slate-800">
+            <i class="fa-solid fa-table mr-1"></i> 3단계: 연동 스프레드시트 보기
+          </button>
+        </div>
+      </div>
+
+      <!-- 콘텐츠 패널 교사 서브 영역 -->
+      <div class="flex-1 overflow-hidden relative">
+
+        <!-- [교사 서브 뷰 A]: 시험지 및 정답 설정 패널 (Full Width 세로 스택형) -->
+        <div id="teacherSetup" class="hidden absolute inset-0 overflow-y-auto custom-scrollbar p-6 space-y-6 bg-slate-50">
+          
+          <!-- 상단: 문항 및 배점 가이드라인 설정 (가로로 대폭 넓어진 풀사이즈 카드) -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col">
+            <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+              <span class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-square-check text-slate-800"></i> 문항 및 배점 가이드라인 설정 (총점 100점 자동 보정 시스템)
+              </span>
+              <span class="text-[10px] bg-slate-900 text-white px-2.5 py-0.5 rounded-full font-semibold">정합성 검증 완료</span>
+            </div>
+            
+            <div class="p-6 space-y-6">
+              
+              <!-- 기본 시험 정보 입력 영역 -->
+              <div class="p-5 rounded-xl border border-slate-200 bg-slate-50/30 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1.5">시험 명칭 기입</label>
+                  <input id="setupExamTitle" type="text" class="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-300 bg-white" value="5학년 1학기 수학 3단원 단원평가">
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1.5">우리 반 학급 코드 (자동 고정)</label>
+                  <input id="setupClassCode" type="text" class="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-100 font-mono font-bold text-slate-600" value="5002" readonly>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1.5">배포용 시험 코드 (랜덤 생성)</label>
+                  <input id="setupExamCode" type="text" class="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-100 font-mono font-bold text-slate-500" value="9924" readonly>
+                </div>
+              </div>
+
+              <!-- 문항 수 설정 및 단축 필터 -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+                <div class="space-y-3">
+                  <label class="block text-xs font-bold text-slate-700">전체 문항 개수 정교 설정</label>
+                  
+                  <div class="flex items-center gap-3">
+                    <div class="flex items-center border border-slate-300 rounded-lg bg-white overflow-hidden shadow-sm">
+                      <button type="button" onclick="adjustQuestionCount(-1)" class="px-4 py-2 hover:bg-slate-50 text-slate-500 transition font-bold border-r border-slate-200">-</button>
+                      <input id="setupCountInput" type="number" min="1" max="30" value="10" onchange="generateQuestionConfigs()" class="w-16 text-center border-none font-bold text-slate-700 focus:outline-none text-xs">
+                      <button type="button" onclick="adjustQuestionCount(1)" class="px-4 py-2 hover:bg-slate-50 text-slate-500 transition font-bold border-l border-slate-200">+</button>
+                    </div>
+                    <span class="text-xs text-slate-500 leading-relaxed">
+                      배점 연산 메커니즘:<br>
+                      교사들의 연산 스트레스를 방지하기 위해 <strong class="text-slate-900">정수 형태의 점수로 전 문항에 정밀 보정</strong>됩니다.
+                    </span>
+                  </div>
+                </div>
+
+                <div class="space-y-3">
+                  <label class="block text-xs font-bold text-slate-700">가장 자주 사용하는 문항 개수 단축 적용</label>
+                  <div class="flex gap-2">
+                    <button type="button" onclick="setPresetQuestionCount(15)" class="flex-1 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-lg text-xs transition">
+                      15문제 설정 <span class="block text-[9px] font-normal text-slate-400 mt-0.5">(7점 10문항, 6점 5문항 자동 보정)</span>
+                    </button>
+                    <button type="button" onclick="setPresetQuestionCount(20)" class="flex-1 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-lg text-xs transition">
+                      20문제 설정 <span class="block text-[9px] font-normal text-slate-400 mt-0.5">(균등 분배로 전 문항 5점씩 고정)</span>
+                    </button>
+                    <button type="button" onclick="setPresetQuestionCount(25)" class="flex-1 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-lg text-xs transition">
+                      25문제 설정 <span class="block text-[9px] font-normal text-slate-400 mt-0.5">(균등 분배로 전 문항 4점씩 고정)</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 문항별 배점 가이드 텍스트 -->
+              <div class="p-3.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium">
+                <i class="fa-solid fa-circle-info text-slate-500 mr-1.5"></i> 현재 배점 가이드: <span id="scoreGuideText" class="text-slate-900 font-bold">10문제 출제 시 문항당 평균 10점씩 균등 배분됩니다.</span>
+              </div>
+
+              <!-- 학생 명단 설정 -->
+              <div class="pt-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1">우리 반 응시 예정 학생 명단 (쉼표로 분리 입력)</label>
+                <p class="text-[10px] text-slate-400 mb-2">여기에 적힌 이름만 로그인에 성공할 수 있도록 강력한 접근 제어 규칙이 작동됩니다.</p>
+                <textarea id="setupStudentList" class="w-full h-16 text-xs p-3 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-300 resize-none font-medium leading-relaxed bg-white">김하준, 이서연, 박지우, 최수아, 정민재, 한지민, 강동우, 윤다은, 임현우, 송지원</textarea>
+              </div>
+
+              <!-- 문항별 세부 설정 영역 -->
+              <div class="pt-2">
+                <div class="flex items-center justify-between mb-3">
+                  <label class="block text-xs font-bold text-slate-700">문항별 유형 및 정답 바이블 리스트</label>
+                  <button onclick="setFastAnswers()" class="text-[10px] text-slate-600 font-bold hover:underline flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 transition">
+                    <i class="fa-solid fa-wand-magic-sparkles text-amber-500"></i> 임의 정답 신속 자동완성
+                  </button>
+                </div>
+                
+                <div class="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
+                        <th class="p-4 w-20 text-center border-r border-slate-100">번호</th>
+                        <th class="p-4 w-28 text-center border-r border-slate-100">계산 배점</th>
+                        <th class="p-4 w-60 text-center border-r border-slate-100">유형 선택기</th>
+                        <th class="p-4">정답 키 지정 (객관식은 여러 번호를 눌러 복수 정답 지정 가능)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="questionConfigContainer" class="divide-y divide-slate-100">
+                      <!-- 동적 질문 노드가 삽입됨 -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- 하단 저장바 -->
+            <div class="p-4 border-t border-slate-100 bg-slate-50/50 flex justify-between items-center rounded-b-xl">
+              <span class="text-[10px] text-slate-400 font-medium">설정값을 저장하면 즉시 클라우드 데이터 전송 동기화가 이루어집니다.</span>
+              <button onclick="saveAndStartExam()" class="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs transition shadow-sm flex items-center gap-1.5">
+                <i class="fa-solid fa-circle-check"></i> 정답 바이블 업로드 및 평가 활성화
+              </button>
+            </div>
+          </div>
+
+          <!-- 하단: 시험지 PDF 업로드 시뮬레이터 (Full Width 배치) -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col">
+            <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+              <span class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-file-pdf text-rose-600"></i> 시험지 PDF 업로드 시뮬레이터 및 실시간 미리보기
+              </span>
+              <span id="pdfStatusBadge" class="text-[10px] bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-md font-bold border border-emerald-100">
+                기본 에뮬레이터 모의 시험지 작동 중
+              </span>
+            </div>
+
+            <div class="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              
+              <!-- 업로드 동작구역 -->
+              <div class="flex flex-col justify-center">
+                <h4 class="text-xs font-bold text-slate-700 mb-2">보유 중인 시험지 파일 연동하기</h4>
+                <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+                  학교 컴퓨터 또는 개인 드라이브에 준비된 PDF, HWP 한글 파일 또는 이미지 파일을 끌어다 놓아주세요.<br>
+                  시스템이 문항 개수에 맞춰 자동으로 단일 레이아웃 조율 처리를 실행합니다.
+                </p>
+
+                <div id="dropZone" class="border-2 border-dashed border-slate-200 hover:border-slate-400 bg-slate-50/50 p-8 rounded-xl flex flex-col items-center justify-center cursor-pointer transition text-center hover:bg-slate-50">
+                  <i class="fa-solid fa-cloud-arrow-up text-3xl text-slate-400 mb-3.5"></i>
+                  <h5 class="text-xs font-bold text-slate-700 mb-1">기존 시험지 파일 드래그 앤 드롭</h5>
+                  <p class="text-[10px] text-slate-400">또는 여기에 파일 탐색기를 통해 로컬 데이터를 탐색할 수 있습니다.</p>
+                  <input type="file" id="fileSelector" accept=".pdf,.png,.jpg,.jpeg,.hwp" class="hidden" onchange="handleFileSelect(event)">
+                </div>
+              </div>
+
+              <!-- 가상 시험지 미리보기 구획 -->
+              <div class="bg-slate-100 p-6 rounded-xl flex justify-center items-start overflow-y-auto max-h-[480px] custom-scrollbar">
+                <div id="pdfMockPaper" class="w-full bg-white shadow-sm border border-slate-200 rounded-lg p-8 relative min-h-[500px]">
+                  
+                  <div class="border-b-4 border-slate-900 pb-3 mb-6 text-center">
+                    <h3 class="text-[10px] font-bold tracking-widest text-slate-400">2026학년도 1학기 초등 단원평가</h3>
+                    <h2 id="previewPaperTitle" class="text-lg font-extrabold text-slate-900 mt-1">5학년 1학기 수학 3단원 단원평가</h2>
+                    <div class="flex justify-end gap-6 text-[10px] text-slate-500 mt-3">
+                      <span>5학년 2반</span>
+                      <span>이름: <strong class="text-slate-400">김하준</strong></span>
+                    </div>
+                  </div>
+
+                  <div id="mockPaperQuestions" class="space-y-6 text-xs text-slate-800">
+                    <!-- 동적 문제들이 줄바꿈 처리되어 주입됨 -->
+                  </div>
+                  
+                  <div class="absolute bottom-4 left-0 right-0 text-center text-[9px] text-slate-400 font-medium">
+                    - 1 / 1 -
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+
+        <!-- [교사 서브 뷰 B]: 실시간 응시 현황 대시보드 -->
+        <div id="teacherDashboard" class="hidden absolute inset-0 flex flex-col lg:flex-row overflow-hidden bg-slate-50">
+          
+          <!-- 좌측: 실시간 학급 통계 및 누적 오답률 -->
+          <div class="w-full lg:w-3/5 p-6 border-r border-slate-200 overflow-y-auto h-full custom-scrollbar space-y-6">
+            
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                  <i class="fa-solid fa-chart-bar text-slate-800"></i> 문항별 실시간 오답 분석 현황
+                </h3>
+                <p class="text-xs text-slate-400 mt-1">학생들이 답을 마킹하는 그 즉시 문항별 분석 결과 정보가 반영됩니다.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-1 bg-slate-100 border border-slate-200 text-slate-700 rounded-lg text-[10px] font-bold">
+                  전체 완료 인원수: <span id="dashCompletedCount">0/10명</span>
+                </span>
+                <button onclick="terminateExam()" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 shadow-sm">
+                  <i class="fa-solid fa-ban text-[10px]"></i> 시험 최종 잠금 및 강제 종료
+                </button>
+              </div>
+            </div>
+
+            <!-- 실시간 요약 카드 행 -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="p-3 bg-slate-50 text-slate-800 border border-slate-100 rounded-lg"><i class="fa-solid fa-users text-lg"></i></div>
+                <div>
+                  <span class="text-[10px] text-slate-400 block">시험 응시 진행중</span>
+                  <span id="dashActiveStudents" class="text-sm font-bold text-slate-700">0 / 10명</span>
+                </div>
+              </div>
+              <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="p-3 bg-slate-50 text-slate-800 border border-slate-100 rounded-lg"><i class="fa-solid fa-percent text-lg"></i></div>
+                <div>
+                  <span class="text-[10px] text-slate-400 block">학급 전체 평균점수</span>
+                  <span id="dashClassAverage" class="text-sm font-bold text-slate-700">0.0 점</span>
+                </div>
+              </div>
+              <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="p-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-lg"><i class="fa-solid fa-triangle-exclamation text-lg"></i></div>
+                <div>
+                  <span class="text-[10px] text-rose-400 block">최대 오답 집중 문항</span>
+                  <span id="dashWorstQuestion" class="text-sm font-bold text-rose-700">없음</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 문항별 통계 그래프 시각화 -->
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+              <h4 class="text-xs font-bold text-slate-700 mb-4 flex items-center gap-1.5">
+                <i class="fa-solid fa-chart-column text-slate-500"></i> 문항별 누적 오답 분포 실시간 통계 (%)
+              </h4>
+              <div id="statBarsContainer" class="flex items-end justify-between gap-2 h-44 border-b border-slate-200 pb-2">
+                <!-- 동적으로 차트 막대가 채워짐 -->
+              </div>
+              <!-- 눈금선 라벨 -->
+              <div id="statBarsLabels" class="flex justify-between gap-2 pt-2 text-[10px] text-slate-400 font-bold font-mono">
+                <!-- 동적 텍스트 라벨 -->
+              </div>
+            </div>
+
+            <!-- 실시간 마킹 변동 히스토리 로그 -->
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <h4 class="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1">
+                <i class="fa-solid fa-clock-rotate-left text-slate-400"></i> 실시간 답안 접수 터미널 로그 정보 (클라우드 싱크 전송망)
+              </h4>
+              <div id="dashLiveLogs" class="h-28 overflow-y-auto bg-slate-900 text-emerald-400 p-3 rounded-lg font-mono text-[10px] leading-relaxed space-y-1 custom-scrollbar">
+                <p class="text-slate-500">// 수신 상태를 검사하고 있습니다...</p>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- 우측: 실시간 학생 개별 마킹 상황 모니터링 판넬 -->
+          <div class="w-full lg:w-2/5 p-6 overflow-y-auto h-full custom-scrollbar flex flex-col">
+            <div class="shrink-0 mb-4">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-id-card text-slate-800"></i> 학생별 실시간 마킹 진행 분석표
+              </h3>
+              <p class="text-xs text-slate-400 mt-1">이름을 클릭하여 해당 학생이 체크 중인 마킹 정보를 시각적으로 추적하세요.</p>
+            </div>
+
+            <!-- 학생 목록 카드 그리드 -->
+            <div id="dashStudentsGrid" class="grid grid-cols-2 gap-3 mb-6">
+              <!-- 학생들의 현황 요약 카드가 들어감 -->
+            </div>
+
+            <!-- 디테일 팝업 영역 (선택 학생 실시간 OMR 확장) -->
+            <div id="studentDetailOMRParent" class="hidden bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex-1 flex flex-col overflow-hidden">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="w-2 h-2 rounded-full bg-slate-900 animate-ping"></span>
+                  <span id="detailStudentName" class="text-sm font-bold text-slate-900">김하준 OMR 확인</span>
+                  <span id="detailStudentProgress" class="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-bold">마킹 진행률 0%</span>
+                </div>
+                <button onclick="closeStudentDetail()" class="text-slate-400 hover:text-slate-600 text-xs font-bold">확장 닫기</button>
+              </div>
+
+              <!-- 가상 OMR 카드 렌더링 -->
+              <div id="detailOMRSheet" class="flex-1 overflow-y-auto custom-scrollbar space-y-2 text-[11px] pr-2">
+                <!-- 문항에 맞춰 마킹 현황 실시간 렌더링 -->
+              </div>
+            </div>
+
+            <!-- 선택되지 않았을 때의 안내 문구 -->
+            <div id="noSelectedStudentGuide" class="flex-1 border border-dashed border-slate-200 rounded-xl flex flex-col items-center justify-center p-6 text-center text-slate-400">
+              <i class="fa-solid fa-mouse-pointer text-xl mb-2 text-slate-300"></i>
+              <p class="text-xs font-semibold">학생 카드를 누르시면 가상 실시간 모니터링이 시작됩니다.</p>
+            </div>
+
+          </div>
+
+        </div>
+
+        <!-- [교사 서브 뷰 C]: 실시간 연동 스프레드시트 로그 (구글 시트 뷰어) -->
+        <div id="teacherGoogleSheet" class="hidden absolute inset-0 flex flex-col p-6 overflow-hidden bg-slate-50">
+          <div class="mb-4 shrink-0 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-file-excel text-emerald-600"></i> 실시간 연동된 구글 스프레드시트 뷰어 에뮬레이트
+              </h3>
+              <p class="text-xs text-slate-400 mt-1">학생들의 최종 제출 및 자동 채점 정보가 교사의 구글 드라이브 내 엑셀 시트에 완벽 정렬되어 기록됩니다.</p>
+            </div>
+            
+            <button onclick="downloadExcelMock()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition flex items-center gap-1.5 shadow-sm">
+              <i class="fa-solid fa-file-export"></i> 엑셀(.csv) 시트 내보내기
+            </button>
+          </div>
+
+          <!-- 가상 시트 테이블 -->
+          <div class="flex-1 border border-slate-200 rounded-xl overflow-hidden bg-white flex flex-col shadow-sm">
+            <!-- 시트 상단 조작 행 -->
+            <div class="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between text-xs font-medium text-slate-500 select-none">
+              <div class="flex items-center gap-3">
+                <span class="text-emerald-700 font-bold flex items-center gap-1"><i class="fa-regular fa-folder-open"></i> 구글드라이브/모두의OMR/</span>
+                <span class="bg-white px-2 py-0.5 border border-slate-200 rounded text-slate-700 font-mono text-[10px]">5학년2반_3단원평가_결과지.xlsx</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span class="text-[10px] text-slate-500 font-bold">동기화 완료됨</span>
+              </div>
+            </div>
+
+            <!-- 데이터 테이블 스크롤 영역 -->
+            <div class="flex-1 overflow-auto custom-scrollbar">
+              <table class="w-full text-left border-collapse text-xs font-mono">
+                <thead>
+                  <tr class="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold sticky top-0">
+                    <th class="p-3 border-r border-slate-200 text-center bg-slate-100 w-12">No.</th>
+                    <th class="p-3 border-r border-slate-200 min-w-[100px] bg-slate-50">제출시각</th>
+                    <th class="p-3 border-r border-slate-200 bg-slate-50">학생명</th>
+                    <th class="p-3 border-r border-slate-200 bg-slate-50 text-center">원점수 (100)</th>
+                    <th class="p-3 border-r border-slate-200 bg-slate-50 text-center">정답수</th>
+                    <th class="p-3 border-r border-slate-200 bg-slate-50 text-center">응시상태</th>
+                    <!-- 동적 문제 답변 열 헤더들 -->
+                    <th id="sheetAnswerHeadersPlaceholder" class="p-3 bg-slate-50 font-bold text-center">문항별 답안</th>
+                  </tr>
+                </thead>
+                <tbody id="googleSheetRowsContainer" class="divide-y divide-slate-100">
+                  <!-- 동적 행 -->
+                </tbody>
+              </table>
+            </div>
+
+            <!-- 시트 하단 요약 바 -->
+            <div class="bg-emerald-50 text-emerald-800 px-4 py-2.5 border-t border-slate-200 flex justify-between items-center text-xs font-bold shrink-0">
+              <span>Sheet1 (정렬 기준: 점수순)</span>
+              <div>
+                <span>학급 평균점: <span id="sheetClassAvgSpan" class="text-indigo-600">0.0</span>점</span>
+                <span class="mx-3 text-slate-300">|</span>
+                <span>총 응시 완료 인원: <span id="sheetCompleteCountSpan">0</span>명</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+
+
+    <!-- ==============================================
+         3. [학생 모드] 로그인 및 코드 입력 대기 화면
+         ============================================== -->
+    <div id="viewStudentLogin" class="hidden absolute inset-0 flex flex-col items-center justify-center p-6 bg-slate-100/50 overflow-y-auto">
+      <div class="w-full max-w-md bg-white rounded-2xl p-8 border border-slate-200 shadow-sm relative">
+        <div class="text-center mb-6">
+          <div class="w-12 h-12 bg-slate-900 text-white rounded-xl flex items-center justify-center text-xl mx-auto shadow-sm mb-3">
+            <i class="fa-solid fa-graduation-cap"></i>
+          </div>
+          <h2 class="brand-title text-2xl font-extrabold text-slate-900">모두의 OMR 학생 평가진입</h2>
+          <p class="text-slate-400 text-xs mt-1">선생님께 공지 받으신 학급 코드와 본인의 이름을 정밀히 입력해 주세요.</p>
+        </div>
+
+        <form id="studentLoginForm" onsubmit="handleStudentLogin(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">우리 반 학급코드 입력 (4자리)</label>
+            <input id="loginClassCode" type="text" placeholder="예: 5002" maxlength="4" class="w-full text-center tracking-widest font-mono text-lg font-bold text-slate-700 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-300 placeholder:text-slate-300 placeholder:font-sans">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">본인 실명 입력</label>
+            <input id="loginStudentName" type="text" placeholder="명단에 등재된 실명을 입력해 주세요" class="w-full text-center text-sm font-bold text-slate-700 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-300 placeholder:text-slate-300">
+          </div>
+          
+          <!-- 시험 코드 입력 영역 (학급 코드 로그인 후 드러남) -->
+          <div id="examCodeContainer" class="hidden pt-4 border-t border-dashed border-slate-200 space-y-3">
+            <div class="p-3 bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-center text-[11px] font-bold">
+              🎉 학생 정보 매칭이 완료되었습니다!<br>지정 교시의 <strong>시험코드 4자리</strong>를 추가 기입하세요.
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1.5">응시 예정 시험코드 기입 (4자리)</label>
+              <input id="loginExamCode" type="text" placeholder="예: 9924" maxlength="4" class="w-full text-center tracking-widest font-mono text-lg font-bold text-slate-700 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400 placeholder:text-slate-300 placeholder:font-sans">
+            </div>
+          </div>
+
+          <button id="loginSubmitBtn" type="submit" class="w-full mt-4 bg-slate-900 hover:bg-slate-800 text-white font-extrabold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-sm">
+            명단 조회 및 본인 정보 인증하기 <i class="fa-solid fa-arrow-right"></i>
+          </button>
+        </form>
+
+        <div class="mt-6 flex justify-between text-[10px] font-bold text-slate-400">
+          <button onclick="goToHome()" class="hover:text-slate-600"><i class="fa-solid fa-arrow-left"></i> 대기실 초기 홈화면</button>
+          <span>신길초 김민지 교실 데모망 연동</span>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ==============================================
+         4. [학생 모드] 메인 시험 응시 공간 (2:1 분할 레이아웃)
+         ============================================== -->
+    <div id="viewStudentExam" class="hidden absolute inset-0 flex flex-col bg-slate-100 overflow-hidden">
+      
+      <!-- 학생 시험실 헤더 -->
+      <div class="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between shrink-0 shadow-sm z-10">
+        <div class="flex items-center gap-3">
+          <span class="w-8 h-8 bg-slate-900 text-white rounded-lg flex items-center justify-center text-sm shadow-sm"><i class="fa-solid fa-pencil"></i></span>
+          <div>
+            <h2 id="studentExamHeaderTitle" class="text-sm font-extrabold text-slate-900">5학년 1학기 수학 3단원 단원평가</h2>
+            <p id="studentExamHeaderMeta" class="text-[10px] text-slate-400">학급코드: 5002 | 학생: 김하준</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <!-- 실시간 백엔드 연결 안정 신호등 -->
+          <div class="px-2.5 py-1 bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1.5 shadow-sm">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
+            <span>답안지 클라우드 실시간 자동 저장 작동 중</span>
+          </div>
+
+          <!-- 제출 상태 또는 채점 완료 팝업용 종료 버튼 -->
+          <button id="studentExitBtn" onclick="submitFullExam()" class="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-sm">
+            시험 최종 완료하기
+          </button>
+        </div>
+      </div>
+
+      <!-- 시험 및 답안 패널 바디 (2:1 스크롤 분리 독립 영역) -->
+      <div class="flex-1 flex overflow-hidden">
+        
+        <!-- 왼쪽 영역 (2/3): 교사가 올린 시험지 PDF 보기 영역 -->
+        <div class="w-2/3 h-full overflow-y-auto custom-scrollbar p-6 bg-slate-50 flex justify-center items-start border-r border-slate-200">
+          <div id="studentPaperContent" class="w-full max-w-2xl bg-white shadow-sm border border-slate-200 rounded-xl p-10 relative min-h-[750px]">
+            
+            <!-- 상단 타이틀 -->
+            <div class="border-b-4 border-slate-900 pb-3 mb-6 text-center">
+              <h3 class="text-[10px] font-bold tracking-widest text-slate-400">2026학년도 1학기 초등 단원평가</h3>
+              <h2 id="studentPaperTitle" class="text-lg font-black text-slate-900 mt-1">5학년 1학기 수학 3단원 단원평가</h2>
+              <div class="flex justify-end gap-6 text-[10px] text-slate-500 mt-3">
+                <span id="studentPaperMetaClass">5학년 2반</span>
+                <span>이름: <strong id="studentPaperMetaName" class="text-slate-900 font-extrabold">김하준</strong></span>
+              </div>
+            </div>
+
+            <!-- PDF 목업 시험 문항 목록 -->
+            <div id="studentPaperQuestions" class="space-y-8 text-xs text-slate-800 leading-relaxed">
+              <!-- 문항 목록 삽입 -->
+            </div>
+
+            <div class="absolute bottom-4 left-0 right-0 text-center text-[9px] text-slate-400 font-medium">
+              - 모두의 OMR 반응형 에뮬레이션 -
+            </div>
+          </div>
+        </div>
+
+        <!-- 오른쪽 영역 (1/3): 고유 OMR 마킹 시트 -->
+        <div class="w-1/3 h-full bg-white flex flex-col overflow-hidden relative shadow-xl">
+          
+          <!-- [실수 방지존] 미답변 문항 가이드 -->
+          <div class="shrink-0 bg-slate-50 border-b border-slate-200 p-4 shadow-sm z-20">
+            <div class="flex justify-between items-center mb-2">
+              <span class="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
+                <i class="fa-solid fa-shield-halved text-slate-600"></i> 미답변 문항 실시간 가이드
+              </span>
+              <span id="omrAlertEmptyCount" class="text-[10px] bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-md font-bold">
+                10개 미입력
+              </span>
+            </div>
+
+            <!-- 문항 그리드 도트 -->
+            <div id="omrStickyIndicators" class="grid grid-cols-10 gap-1 w-full">
+              <!-- 동적 동그라미 숫자 칩 리스트 -->
+            </div>
+          </div>
+
+          <!-- 스크롤 가능한 실제 마킹 패널 -->
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4">
+            <div class="text-center py-2 bg-slate-50 border border-slate-200 text-slate-700 text-[10px] rounded-lg font-medium leading-relaxed">
+              ⚠️ 마킹판 번호를 선택하면 즉각적으로 클라우드로 자동 보존 처리가 실행됩니다.<br>
+              <span class="text-[9px] text-slate-400 font-medium">다중 답안(복수 정답)이 포함된 경우 여러 개 중복 체크가 허용됩니다.</span>
+            </div>
+
+            <div id="omrCardsListContainer" class="space-y-3">
+              <!-- 동적 OMR 문항 카드가 렌더링됨 -->
+            </div>
+          </div>
+
+          <!-- 하단 완료 유도 바 -->
+          <div class="p-4 bg-slate-50 border-t border-slate-200 shrink-0 text-center">
+            <p class="text-[10px] text-slate-400 mb-2">정성껏 마킹했는지 검토 후 아래 제출 완료 버튼을 누르세요.</p>
+            <button onclick="submitFullExam()" class="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg shadow-sm transition">
+              <i class="fa-solid fa-circle-check"></i> 답안지 최종 전송 및 응시 완료하기
+            </button>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  </main>
+
+
+  <!-- [학생 평가 완료 결과 리포트 레이어] -->
+  <div id="studentResultModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-8 text-center shadow-2xl border border-emerald-100 relative overflow-hidden">
+      
+      <!-- 소프트한 불꽃축제 장식 구석 -->
+      <div class="absolute -top-10 -right-10 w-24 h-24 bg-emerald-50 rounded-full"></div>
+      
+      <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4 shadow-md">
+        <i class="fa-solid fa-circle-check"></i>
+      </div>
+      
+      <h2 id="resultModalHeader" class="elementary-title text-3xl font-extrabold text-slate-800 mb-1">시험 완료! 참 잘했어요 👏</h2>
+      <p id="resultModalStudentMeta" class="text-xs text-slate-400">김하준 학생, 모든 답안을 무사히 전송했습니다.</p>
+      
+      <!-- 실시간 제출 시 숨겨지고, 종료 후 재로그인 시에만 노출될 원점수 분석 카드 -->
+      <div id="resultModalScoreCard" class="my-6 p-4 bg-emerald-50/50 rounded-2xl border border-emerald-100 inline-block w-full hidden">
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="text-left text-slate-500">내 최종 환산점수:</div>
+          <div class="text-right font-extrabold text-slate-800"><span id="resultModalScore" class="text-xl text-emerald-600">80</span> 점</div>
+          <div class="text-left text-slate-500">맞은 문항 수:</div>
+          <div class="text-right font-bold text-slate-700" id="resultModalCorrect">8 / 10 문제</div>
+          <div class="text-left text-slate-500">총 소요 시간:</div>
+          <div class="text-right font-mono font-semibold text-slate-700">실시간 측정 완료</div>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <p id="resultModalNotice" class="text-[10px] text-amber-600 font-semibold bg-amber-50 py-1.5 rounded-lg">
+          ※ 답안 제출 완료! 결과는 선생님이 시험을 완전히 종료한 후에 확인이 가능합니다.
+        </p>
+        <button onclick="exitExamToHome()" class="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs rounded-xl shadow-lg transition">
+          메인 페이지로 이동하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- [커스텀 확인 알림창 레이어 (confirm 대체)] -->
+  <div id="customConfirmModal" class="hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl border border-slate-100 relative">
+      <div class="w-12 h-12 bg-sky-50 text-sky-600 rounded-2xl flex items-center justify-center text-xl mx-auto mb-4 border border-sky-100">
+        <i class="fa-solid fa-circle-question"></i>
+      </div>
+      <h3 id="confirmModalTitle" class="text-sm font-extrabold text-slate-800 mb-2">제출 확인</h3>
+      <p id="confirmModalMessage" class="text-xs text-slate-400 mb-6 leading-relaxed"></p>
+      
+      <div class="flex gap-2">
+        <button onclick="closeCustomConfirm(false)" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs rounded-xl transition">
+          돌아가기
+        </button>
+        <button onclick="closeCustomConfirm(true)" class="flex-1 py-2.5 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs rounded-xl transition shadow-md shadow-sky-100">
+          제출하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- [교사 인증 비밀번호 입력 모달] -->
+  <div id="teacherAuthModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-xl border border-slate-200 relative">
+      <div class="w-12 h-12 bg-slate-950 text-white rounded-xl flex items-center justify-center text-xl mx-auto mb-4">
+        <i class="fa-solid fa-lock"></i>
+      </div>
+      <h3 class="text-lg font-bold text-slate-950 mb-1">교사 권한 인증</h3>
+      <p class="text-xs text-slate-400 mb-4">학생들의 오접속을 방지하기 위해 비밀번호를 입력해 주세요.</p>
+      
+      <div class="mb-4">
+        <input id="teacherAuthPassword" type="password" placeholder="비밀번호 입력" class="w-full text-center text-sm font-bold tracking-widest px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-300">
+      </div>
+      
+      <div class="flex gap-2">
+        <button onclick="closeTeacherAuthModal()" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs rounded-lg transition">
+          취소
+        </button>
+        <button onclick="validateTeacherPassword()" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg transition">
+          확인
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- [자바스크립트 비즈니스 및 상태 로직] -->
+  <script>
+    // ==========================================
+    // (1) 전역 가상 인메모리 DB & Apps Script 웹앱 연동 정의
+    // ==========================================
+    
+    // 💡 [여기에 발급받으신 Apps Script 웹앱 URL을 입력해 주세요!]
+    // 예: const GAS_API_URL = "https://script.google.com/macros/s/AKfycbxOAB4Fw4hgEohDrc37N1mnDhqt5icrynw6I-q0TZW2uZJo_HDbHiGUEbhAh6y1hZQPKg/exec";
+    const GAS_API_URL = ""; 
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'all-of-omr';
+    
+    // 로컬 디폴트 시험 정보
+    let examConfig = {
+      title: "5학년 1학기 수학 3단원 단원평가",
+      classCode: "5002",
+      examCode: "9924",
+      totalQuestions: 10,
+      students: ["김하준", "이서연", "박지우", "최수아", "정민재", "한지민", "강동우", "윤다은", "임현우", "송지원"],
+      questions: [
+        { id: 1, type: "choice-5", correct: "3", text: "다음 중 소수의 곱셈 계산이 올바른 것을 고르시오.", score: 10 },
+        { id: 2, type: "choice-5", correct: "1,3", text: "어떤 수를 4배 해야 할 것을 잘못하여 4로 나누었더니 1.5가 되었습니다. 원래 구하려던 올바른 답의 후보 2개를 모두 고르세요. [복수정답 인정]", score: 10 },
+        { id: 3, type: "choice-4", correct: "4", text: "직사각형의 가로가 3.2cm, 세로가 4.5cm일 때, 이 직사각형의 넓이를 고르세요.", score: 10 },
+        { id: 4, type: "choice-4", correct: "2", text: "한 병에 0.75L씩 들어있는 오렌지 주스 6병의 전체 양을 구하는 식을 고르세요.", score: 10 },
+        { id: 5, type: "subjective", correct: "6.2", text: "가로가 2.5m, 세로가 2.48m인 화단의 넓이를 구하세요. (소수점 첫째자리까지 표시)", score: 10 },
+        { id: 6, type: "choice-5", correct: "5", text: "다음 중 계산 결과가 1보다 큰 소수를 찾아 고르시오.", score: 10 },
+        { id: 7, type: "choice-5", correct: "2,4", text: "길이가 12.8m인 끈을 나누어 가지려 합니다. 똑같이 나누었을 때 가능한 끈의 길이를 보기에서 모두 고르세요. [복수정답 인정]", score: 10 },
+        { id: 8, type: "choice-4", correct: "3", text: "1.25 × 0.8 을 계산한 알맞은 결과를 고르세요.", score: 10 },
+        { id: 9, type: "subjective", correct: "12", text: "한 시간에 4.8km를 달리는 자전거가 있습니다. 이 자전거가 같은 빠르기로 2.5시간 동안 달린 거리는 몇 km인지 구하세요.", score: 10 },
+        { id: 10, type: "subjective", correct: "소수점", text: "소수의 곱셈을 할 때, 곱하는 두 소수의 [빈칸] 아래 자리수를 더한 만큼 결과에서 뒤에서부터 세어 찍습니다. 빈칸에 들어갈 알맞은 단어를 쓰세요.", score: 10 }
+      ],
+      isTerminated: false
+    };
+
+    // 가상 데이터베이스
+    let virtualStudentAnswers = {
+      "김하준": { isSubmitted: false, timestamp: "", answers: { 1: "3", 2: "1,3", 3: "4", 4: "2", 5: "6.2", 6: "5", 7: "2,4", 8: "3", 9: "12", 10: "소수점" } },
+      "이서연": { isSubmitted: false, timestamp: "", answers: { 1: "2", 2: "1", 3: "4", 4: "2", 5: "5.8", 6: "5" } },
+      "박지우": { isSubmitted: false, timestamp: "", answers: { 1: "3", 2: "3", 3: "2", 4: "2" } },
+      "최수아": { isSubmitted: false, timestamp: {}, answers: {} }
+    };
+
+    let currentStudentUser = null;
+    let activeDetailStudent = null;
+
+    window.onload = function() {
+      initApp();
+    };
+
+    function initApp() {
+      showToast("모두의 OMR에 접속되었습니다.", "fa-school");
+      
+      document.getElementById('setupClassCode').value = examConfig.classCode;
+      document.getElementById('setupExamCode').value = examConfig.examCode;
+      document.getElementById('setupExamTitle').value = examConfig.title;
+
+      if (GAS_API_URL) {
+        document.getElementById('statusIndicator').classList.remove('hidden');
+        document.getElementById('statusText').innerText = "구글 시트 연동망 온라인 활성화됨";
+      }
+
+      generateQuestionConfigs();
+      syncDashboardUI();
+    }
+
+    // 구글 Apps Script API 요청 도구
+    async function callGasApi(action, payload) {
+      if (!GAS_API_URL) return { success: true, localOnly: true };
+      try {
+        const response = await fetch(GAS_API_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain" // CORS Preflight 우회용 Simple Request 처리
+          },
+          body: JSON.stringify({ action, ...payload })
+        });
+        return await response.json();
+      } catch (error) {
+        console.error("클라우드 통신 실패:", error);
+        return { success: false, error: error.toString() };
+      }
+    }
+
+    async function checkGasExam(classCode, examCode) {
+      if (!GAS_API_URL) return { success: true, exists: true, localOnly: true };
+      try {
+        const response = await fetch(`${GAS_API_URL}?action=checkExam&classCode=${classCode}&examCode=${examCode}`);
+        return await response.json();
+      } catch (error) {
+        console.error("클라우드 검증 실패:", error);
+        return { success: false, error: error.toString() };
+      }
+    }
+
+    // ==========================================
+    // (2) 공통 네비게이션 및 홈 제어 로직
+    // ==========================================
+    function switchView(viewName) {
+      document.getElementById('viewHome').classList.add('hidden');
+      document.getElementById('viewTeacher').classList.add('hidden');
+      document.getElementById('viewStudentLogin').classList.add('hidden');
+      document.getElementById('viewStudentExam').classList.add('hidden');
+
+      const activeModeBadge = document.getElementById('activeModeBadge');
+
+      if (viewName === 'home') {
+        document.getElementById('viewHome').classList.remove('hidden');
+        activeModeBadge.innerText = "🏠 메인 홈";
+        activeModeBadge.className = "px-3 py-1.5 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold border border-slate-200";
+      } else if (viewName === 'teacher') {
+        document.getElementById('viewTeacher').classList.remove('hidden');
+        activeModeBadge.innerText = "👩‍🏫 교사 관리센터";
+        activeModeBadge.className = "px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold border border-slate-800";
+        setTeacherSubView('setup');
+      } else if (viewName === 'student-login') {
+        document.getElementById('viewStudentLogin').classList.remove('hidden');
+        activeModeBadge.innerText = "✏️ 학생 로그인";
+        activeModeBadge.className = "px-3 py-1.5 bg-emerald-50 text-emerald-800 rounded-lg text-xs font-bold border border-emerald-200";
+        document.getElementById('examCodeContainer').classList.add('hidden');
+        document.getElementById('loginSubmitBtn').innerHTML = '학급 조회 및 이름 확인하기 <i class="fa-solid fa-arrow-right"></i>';
+      } else if (viewName === 'student-exam') {
+        document.getElementById('viewStudentExam').classList.remove('hidden');
+        activeModeBadge.innerText = `🙋‍♂️ 응시생: ${currentStudentUser}`;
+        activeModeBadge.className = "px-3 py-1.5 bg-sky-50 text-sky-800 rounded-lg text-xs font-bold border border-sky-200";
+      }
+    }
+
+    function goToHome() {
+      switchView('home');
+    }
+
+    function showToast(message, icon = 'fa-info-circle') {
+      const toast = document.getElementById('toastMessage');
+      const text = document.getElementById('toastText');
+      const iconEl = document.getElementById('toastIcon');
+
+      text.innerText = message;
+      iconEl.className = `fa-solid ${icon} text-sky-400`;
+      
+      toast.classList.remove('translate-x-96');
+      
+      setTimeout(() => {
+        toast.classList.add('translate-x-96');
+      }, 3500);
+    }
+
+    function resetMockData() {
+      examConfig.isTerminated = false;
+      virtualStudentAnswers = {
+        "김하준": { isSubmitted: false, timestamp: "", answers: { 1: "3", 2: "1,3", 3: "4", 4: "2", 5: "6.2", 6: "5", 7: "2,4", 8: "3", 9: "12", 10: "소수점" } },
+        "이서연": { isSubmitted: false, timestamp: "", answers: { 1: "2", 2: "1", 3: "4", 4: "2", 5: "5.8", 6: "5" } },
+        "박지우": { isSubmitted: false, timestamp: "", answers: { 1: "3", 2: "3", 3: "2", 4: "2" } },
+        "최수아": { isSubmitted: false, timestamp: {} }
+      };
+      currentStudentUser = null;
+      initApp();
+      showToast("데모 데이터가 원본으로 초기화되었습니다.", "fa-rotate-left");
+    }
+
+    function attemptTeacherAccess() {
+      document.getElementById('teacherAuthPassword').value = '';
+      document.getElementById('teacherAuthModal').classList.remove('hidden');
+    }
+
+    function closeTeacherAuthModal() {
+      document.getElementById('teacherAuthModal').classList.add('hidden');
+    }
+
+    function validateTeacherPassword() {
+      const passwordInput = document.getElementById('teacherAuthPassword').value.trim();
+      if (passwordInput === 'a1111') {
+        closeTeacherAuthModal();
+        switchView('teacher');
+        showToast("교사 권한 인증에 성공했습니다.", "fa-shield-halved");
+      } else {
+        showToast("비밀번호가 일치하지 않습니다.", "fa-circle-xmark");
+      }
+    }
+
+    // ==========================================
+    // (3) [교사 모드] 하위 상세 서브뷰 탭 변환
+    // ==========================================
+    function setTeacherSubView(subView) {
+      document.getElementById('teacherSetup').classList.add('hidden');
+      document.getElementById('teacherDashboard').classList.add('hidden');
+      document.getElementById('teacherGoogleSheet').classList.add('hidden');
+
+      const tabs = ['tabBtnSetup', 'tabBtnDashboard', 'tabBtnGoogleSheet'];
+      tabs.forEach(tab => {
+        const btn = document.getElementById(tab);
+        btn.className = "px-4 py-1.5 text-xs font-bold rounded-lg transition text-slate-500 hover:text-slate-800";
+      });
+
+      if (subView === 'setup') {
+        document.getElementById('teacherSetup').classList.remove('hidden');
+        document.getElementById('tabBtnSetup').className = "px-4 py-1.5 text-xs font-bold rounded-lg transition bg-white text-slate-900 shadow-sm border border-slate-200";
+      } else if (subView === 'dashboard') {
+        document.getElementById('teacherDashboard').classList.remove('hidden');
+        document.getElementById('tabBtnDashboard').className = "px-4 py-1.5 text-xs font-bold rounded-lg transition bg-white text-slate-900 shadow-sm border border-slate-200";
+        syncDashboardUI();
+      } else if (subView === 'googlesheet') {
+        document.getElementById('teacherGoogleSheet').classList.remove('hidden');
+        document.getElementById('tabBtnGoogleSheet').className = "px-4 py-1.5 text-xs font-bold rounded-lg transition bg-white text-emerald-800 shadow-sm border border-slate-200";
+        renderGoogleSheet();
+      }
+    }
+
+    // ==========================================
+    // (4) [교사 모드] 정적 & 동적 정답 배점 연산 및 UI 렌더러
+    // ==========================================
+    function setPresetQuestionCount(count) {
+      const input = document.getElementById('setupCountInput');
+      input.value = count;
+      generateQuestionConfigs();
+      showToast(`문항 수가 ${count}문제로 신속 설정되었습니다.`, "fa-sliders");
+    }
+
+    function adjustQuestionCount(delta) {
+      const input = document.getElementById('setupCountInput');
+      let val = parseInt(input.value) + delta;
+      if (val < 1) val = 1;
+      if (val > 30) val = 30;
+      input.value = val;
+      generateQuestionConfigs();
+    }
+
+    function calculateIntegerScores(count) {
+      const scores = new Array(count);
+      const base = Math.floor(100 / count);
+      const remainder = 100 % count;
+
+      scores.fill(base);
+      for (let i = 0; i < remainder; i++) {
+        scores[i] += 1;
+      }
+      return scores;
+    }
+
+    function generateQuestionConfigs() {
+      const container = document.getElementById('questionConfigContainer');
+      const count = parseInt(document.getElementById('setupCountInput').value);
+      
+      const scores = calculateIntegerScores(count);
+      
+      let guideText = "";
+      if (100 % count === 0) {
+        guideText = `모든 문항에 균등하게 정수 배점인 ${100 / count}점이 부여됩니다.`;
+      } else {
+        const uniqueScores = [...new Set(scores)].sort((a,b)=>b-a);
+        const firstCount = scores.filter(s => s === uniqueScores[0]).length;
+        const secondCount = scores.filter(s => s === uniqueScores[1]).length;
+        guideText = `${uniqueScores[0]}점 문항 ${firstCount}개, ${uniqueScores[1]}점 문항 ${secondCount}개로 자동 보정 배분되었습니다. (합계 100점)`;
+      }
+      document.getElementById('scoreGuideText').innerText = guideText;
+      
+      container.innerHTML = "";
+      
+      for (let i = 1; i <= count; i++) {
+        const questionScore = scores[i - 1];
+        let currentQ = examConfig.questions.find(q => q.id === i);
+        if (!currentQ) {
+          currentQ = { id: i, type: "choice-5", correct: "1", text: `${i}번 새로운 단원평가 문항입니다. 옳은 것을 고르세요.`, score: questionScore };
+        } else {
+          currentQ.score = questionScore;
+        }
+        
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50/50 transition";
+        tr.innerHTML = `
+          <td class="p-4 font-bold font-mono text-center text-slate-500 border-r border-slate-100">${i}</td>
+          <td class="p-4 text-center font-bold text-slate-800 font-mono text-xs border-r border-slate-100">${questionScore}점</td>
+          <td class="p-4 border-r border-slate-100">
+            <div class="flex border border-slate-200 rounded-lg overflow-hidden bg-white max-w-[210px] mx-auto shadow-sm">
+              <button type="button" onclick="changeQuestionTypeUI(${i}, 'choice-5')" id="typeBtn_${i}_choice-5" class="flex-1 py-1.5 text-[10px] font-bold border-r border-slate-200 transition ${currentQ.type === 'choice-5' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'}">
+                ⑤객관
+              </button>
+              <button type="button" onclick="changeQuestionTypeUI(${i}, 'choice-4')" id="typeBtn_${i}_choice-4" class="flex-1 py-1.5 text-[10px] font-bold border-r border-slate-200 transition ${currentQ.type === 'choice-4' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'}">
+                ④객관
+              </button>
+              <button type="button" onclick="changeQuestionTypeUI(${i}, 'subjective')" id="typeBtn_${i}_subjective" class="flex-1 py-1.5 text-[10px] font-bold transition ${currentQ.type === 'subjective' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'}">
+                ✏️주관
+              </button>
+            </div>
+            <input type="hidden" id="qType_${i}" value="${currentQ.type}">
+          </td>
+          <td class="p-4" id="qCorrectArea_${i}">
+            <!-- 타입 영역 주입 -->
+          </td>
+        `;
+        container.appendChild(tr);
+        renderCorrectInputArea(i, currentQ.type, currentQ.correct);
+      }
+
+      rebuildMockPaper();
+    }
+
+    function renderCorrectInputArea(qId, type, existingValue) {
+      const area = document.getElementById(`qCorrectArea_${qId}`);
+      if (!area) return;
+
+      const matchedAnswers = existingValue ? String(existingValue).split(',').map(v => v.trim()) : [];
+
+      if (type === 'choice-5' || type === 'choice-4') {
+        const count = type === 'choice-5' ? 5 : 4;
+        let html = `<div class="flex gap-2 items-center justify-start pl-4">`;
+        for (let num = 1; num <= count; num++) {
+          const isChecked = matchedAnswers.includes(String(num));
+          html += `
+            <button onclick="toggleChoiceAnswer(${qId}, ${num})" id="qAnsBtn_${qId}_${num}" class="w-7 h-7 rounded-lg border text-xs font-extrabold transition flex items-center justify-center ${isChecked ? 'bg-slate-900 border-slate-900 text-white shadow-sm' : 'border-slate-200 text-slate-500 hover:bg-slate-100'}">
+              ${num}
+            </button>
+          `;
+        }
+        html += `<span class="text-[10px] text-slate-400 font-bold ml-2">(복수 정답 선택 가능)</span>`;
+        html += `<input type="hidden" id="qAnsVal_${qId}" value="${existingValue || '1'}"></div>`;
+        area.innerHTML = html;
+      } else {
+        area.innerHTML = `
+          <div class="pl-4">
+            <input type="text" id="qAnsVal_${qId}" value="${existingValue || ''}" placeholder="교사용 모범 정답 기입 (예: 6.2)" class="w-full max-w-sm px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-300 font-bold bg-white shadow-sm">
+          </div>
+        `;
+      }
+    }
+
+    function changeQuestionTypeUI(qId, type) {
+      document.getElementById(`qType_${qId}`).value = type;
+
+      const btnGroup = [`typeBtn_${qId}_choice-5`, `typeBtn_${qId}_choice-4`, `typeBtn_${qId}_subjective`];
+      btnGroup.forEach(btnId => {
+        const btn = document.getElementById(btnId);
+        if (btnId === `typeBtn_${qId}_${type}`) {
+          btn.className = "flex-1 py-1.5 text-[10px] font-bold transition bg-slate-900 text-white";
+        } else {
+          btn.className = "flex-1 py-1.5 text-[10px] font-bold transition text-slate-500 hover:bg-slate-100 border-r border-slate-200";
+        }
+      });
+
+      renderCorrectInputArea(qId, type, "1");
+      rebuildMockPaper();
+    }
+
+    function toggleChoiceAnswer(qId, val) {
+      const parent = document.getElementById(`qCorrectArea_${qId}`);
+      const hiddenInput = document.getElementById(`qAnsVal_${qId}`);
+      
+      let currentVals = hiddenInput.value ? hiddenInput.value.split(',').map(s=>s.trim()).filter(s=>s) : [];
+      const valStr = String(val);
+
+      if (currentVals.includes(valStr)) {
+        if (currentVals.length > 1) {
+          currentVals = currentVals.filter(v => v !== valStr);
+        }
+      } else {
+        currentVals.push(valStr);
+      }
+
+      currentVals.sort((a,b)=>parseInt(a)-parseInt(b));
+      hiddenInput.value = currentVals.join(',');
+
+      const count = document.getElementById(`qType_${qId}`).value === 'choice-5' ? 5 : 4;
+      for (let n = 1; n <= count; n++) {
+        const btn = document.getElementById(`qAnsBtn_${qId}_${n}`);
+        if (btn) {
+          if (currentVals.includes(String(n))) {
+            btn.className = "w-7 h-7 rounded-lg border text-xs font-extrabold transition flex items-center justify-center bg-slate-900 border-slate-900 text-white shadow-sm";
+          } else {
+            btn.className = "w-7 h-7 rounded-lg border text-xs font-extrabold transition flex items-center justify-center border-slate-200 text-slate-500 hover:bg-slate-100";
+          }
+        }
+      }
+    }
+
+    function setFastAnswers() {
+      const count = parseInt(document.getElementById('setupCountInput').value);
+      const types = ['choice-5', 'choice-4', 'choice-5', 'subjective'];
+      
+      for (let i = 1; i <= count; i++) {
+        const randomType = types[(i - 1) % types.length];
+        changeQuestionTypeUI(i, randomType);
+        
+        let targetAns = "1";
+        if (randomType === 'subjective') {
+          targetAns = i === 5 ? "6.2" : i === 9 ? "12" : "소수점";
+        } else {
+          if (i % 3 === 0) {
+            targetAns = randomType === 'choice-5' ? "1,3" : "2,4";
+          } else {
+            const limit = randomType === 'choice-5' ? 5 : 4;
+            targetAns = String(Math.floor(Math.random() * limit) + 1);
+          }
+        }
+        
+        renderCorrectInputArea(i, randomType, targetAns);
+      }
+      showToast("정답 바이블이 복수 정답을 포함해 새로 완성되었습니다.", "fa-wand-magic-sparkles");
+      rebuildMockPaper();
+    }
+
+    // ==========================================
+    // (5) [교사 모드] 시험지 PDF 업로드 모사 및 미리보기 생성
+    // ==========================================
+    function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (file) {
+        showToast(`${file.name} 시험지가 업로드되었습니다.`, "fa-file-pdf");
+        document.getElementById('pdfStatusBadge').innerText = `${file.name} 활성화됨`;
+        document.getElementById('previewPaperTitle').innerText = file.name.replace(/\.[^/.]+$/, "");
+        rebuildMockPaper();
+      }
+    }
+
+    const dropZone = document.getElementById('dropZone');
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-slate-500', 'bg-slate-100');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-slate-500', 'bg-slate-100');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-slate-500', 'bg-slate-100');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        const file = e.dataTransfer.files[0];
+        showToast(`${file.name} 시험지가 드롭 업로드되었습니다.`, "fa-file-pdf");
+        document.getElementById('pdfStatusBadge').innerText = `${file.name} 활성화됨`;
+        document.getElementById('previewPaperTitle').innerText = file.name.replace(/\.[^/.]+$/, "");
+        rebuildMockPaper();
+      }
+    });
+    dropZone.addEventListener('click', () => {
+      document.getElementById('fileSelector').click();
+    });
+
+    function rebuildMockPaper() {
+      const title = document.getElementById('setupExamTitle').value;
+      document.getElementById('previewPaperTitle').innerText = title;
+
+      const qContainer = document.getElementById('mockPaperQuestions');
+      const count = parseInt(document.getElementById('setupCountInput').value);
+      qContainer.innerHTML = "";
+
+      for (let i = 1; i <= count; i++) {
+        const typeSelect = document.getElementById(`qType_${i}`);
+        const type = typeSelect ? typeSelect.value : 'choice-5';
+        
+        let template = examConfig.questions.find(q => q.id === i);
+        let qText = template ? template.text : `${i}번 새로운 평가 문항의 주관식 혹은 선택지 질문입니다.`;
+
+        let optionsHtml = "";
+        if (type === 'choice-5' || type === 'choice-4') {
+          const limit = type === 'choice-5' ? 5 : 4;
+          const dummyOptions = ["가장 올바른 접근과 공식이다", "오답 처리가 우려되는 풀이과정이다", "전체 비율 중 0.5배에 수렴한다", "단위가 맞지 않아 틀린 명제다", "소수점 가중치를 소홀히 한 형태다"];
+          optionsHtml += `<div class="grid grid-cols-2 gap-2 mt-2 pl-3 font-medium text-slate-600 text-[11px]">`;
+          for (let o = 1; o <= limit; o++) {
+            optionsHtml += `<div>①②③④⑤`[o] + ` ${dummyOptions[o-1]}</div>`;
+          }
+          optionsHtml += `</div>`;
+        } else {
+          optionsHtml += `<div class="mt-2 pl-3"><div class="w-full h-8 border border-dashed border-slate-300 rounded-lg flex items-center px-3 text-slate-300 text-[10px]">학생 주관식 기입 영역</div></div>`;
+        }
+
+        qContainer.innerHTML += `
+          <div class="border-b border-slate-100 pb-3">
+            <h4 class="font-bold text-slate-800 flex items-start gap-1">
+              <span class="text-slate-900 font-mono">[${i}번]</span> 
+              <span>${qText}</span>
+            </h4>
+            ${optionsHtml}
+          </div>
+        `;
+      }
+    }
+
+    // ==========================================
+    // (6) [교사 모드] 배포 시작 및 실시간 시험 모니터링
+    // ==========================================
+    async function saveAndStartExam() {
+      const title = document.getElementById('setupExamTitle').value;
+      const count = parseInt(document.getElementById('setupCountInput').value);
+      const studentStr = document.getElementById('setupStudentList').value;
+      
+      const scores = calculateIntegerScores(count);
+      
+      examConfig.title = title;
+      examConfig.totalQuestions = count;
+      examConfig.students = studentStr.split(',').map(s => s.trim()).filter(s => s);
+      
+      examConfig.questions = [];
+      for (let i = 1; i <= count; i++) {
+        const type = document.getElementById(`qType_${i}`).value;
+        const correct = document.getElementById(`qAnsVal_${i}`).value;
+        const questionScore = scores[i - 1];
+        
+        let text = `${i}번째 소수 단원평가 문항입니다. 알맞은 값을 도출하세요.`;
+        if (i === 1) text = "다음 중 소수의 곱셈 계산이 올바른 것을 고르시오.";
+        if (i === 2) text = "어떤 수를 4배 해야 할 것을 잘못하여 4로 나누었더니 1.5가 되었습니다. 원래 구하려던 올바른 답의 후보 2개를 모두 고르세요. [복수정답 인정]";
+        if (i === 5) text = "가로가 2.5m, 세로가 2.48m인 화단의 넓이를 구하세요. (소수점 첫째자리까지 표시)";
+        if (i === 7) text = "길이가 12.8m인 끈을 나누어 가지려 합니다. 똑같이 나누었을 때 가능한 끈의 길이를 보기에서 모두 고르세요. [복수정답 인정]";
+
+        examConfig.questions.push({ id: i, type, correct, text, score: questionScore });
+      }
+
+      examConfig.students.forEach(stName => {
+        if (!virtualStudentAnswers[stName]) {
+          virtualStudentAnswers[stName] = { isSubmitted: false, timestamp: "", answers: {} };
+        }
+      });
+
+      examConfig.isTerminated = false;
+
+      // 📡 [구글 시트 연동 요청]
+      if (GAS_API_URL) {
+        showToast("구글 시트에 템플릿을 생성하는 중...", "fa-spinner");
+        const res = await callGasApi("createExam", {
+          title: examConfig.title,
+          classCode: examConfig.classCode,
+          examCode: examConfig.examCode,
+          totalQuestions: examConfig.totalQuestions,
+          students: examConfig.students,
+          questions: examConfig.questions
+        });
+        if (res.success) {
+          showToast("구글 스프레드시트 템플릿 세팅 완료!", "fa-cloud-arrow-up");
+        } else {
+          showToast("클라우드 세팅 실패: " + res.error, "fa-circle-xmark");
+        }
+      } else {
+        showToast("로컬 데모 평가지 배포가 완료되었습니다!", "fa-circle-check");
+      }
+
+      setTeacherSubView('dashboard');
+    }
+
+    function syncDashboardUI() {
+      const activeCountSpan = document.getElementById('dashActiveStudents');
+      const classAverageSpan = document.getElementById('dashClassAverage');
+      const completedCountSpan = document.getElementById('dashCompletedCount');
+      const worstQuestionSpan = document.getElementById('dashWorstQuestion');
+
+      const totalStudents = examConfig.students.length;
+      let activeCount = 0;
+      let completedCount = 0;
+      let totalScoreSum = 0;
+      let activeScoresCount = 0;
+
+      const incorrectMap = {};
+      examConfig.questions.forEach(q => incorrectMap[q.id] = 0);
+
+      examConfig.students.forEach(st => {
+        const record = virtualStudentAnswers[st];
+        if (record) {
+          const ansCount = Object.keys(record.answers || {}).length;
+          if (ansCount > 0) {
+            activeCount++;
+          }
+          if (record.isSubmitted || examConfig.isTerminated) {
+            completedCount++;
+            
+            const score = calculateStudentScore(st);
+            totalScoreSum += score;
+            activeScoresCount++;
+          }
+
+          examConfig.questions.forEach(q => {
+            const studentAns = (record.answers || {})[q.id] || "";
+            if (!isCorrectAnswer(studentAns, q.correct)) {
+              incorrectMap[q.id]++;
+            }
+          });
+        }
+      });
+
+      activeCountSpan.innerText = `${activeCount} / ${totalStudents}명`;
+      completedCountSpan.innerText = `${completedCount}/${totalStudents}명`;
+      
+      const classAvg = activeScoresCount > 0 ? (totalScoreSum / activeScoresCount).toFixed(1) : "0.0";
+      classAverageSpan.innerText = `${classAvg} 점`;
+
+      let worstQ = "없음";
+      let maxIncorrect = 0;
+      Object.keys(incorrectMap).forEach(qId => {
+        if (incorrectMap[qId] > maxIncorrect) {
+          maxIncorrect = incorrectMap[qId];
+          worstQ = `${qId}번 문항 (${((maxIncorrect / totalStudents) * 100).toFixed(0)}%)`;
+        }
+      });
+      worstQuestionSpan.innerText = worstQ;
+
+      const chartContainer = document.getElementById('statBarsContainer');
+      const chartLabels = document.getElementById('statBarsLabels');
+      chartContainer.innerHTML = "";
+      chartLabels.innerHTML = "";
+
+      examConfig.questions.forEach(q => {
+        const incorrectCount = incorrectMap[q.id] || 0;
+        const incorrectPercent = totalStudents > 0 ? ((incorrectCount / totalStudents) * 100) : 0;
+        
+        const barWrap = document.createElement('div');
+        barWrap.className = "flex-1 flex flex-col items-center h-full justify-end group relative";
+        barWrap.innerHTML = `
+          <div class="text-[9px] font-bold text-rose-500 mb-1 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-4">${incorrectPercent.toFixed(0)}%</div>
+          <div class="w-full bg-rose-100 hover:bg-rose-200 transition-all rounded-t-md relative" style="height: ${incorrectPercent}%">
+            <div class="absolute inset-x-0 top-0 h-1 bg-rose-400 rounded-t-md"></div>
+          </div>
+        `;
+        chartContainer.appendChild(barWrap);
+
+        const label = document.createElement('div');
+        label.className = "flex-1 text-center font-mono";
+        label.innerText = `${q.id}번`;
+        chartLabels.appendChild(label);
+      });
+
+      renderStudentsDashboardGrid();
+    }
+
+    function isCorrectAnswer(studentAns, teacherCorrect) {
+      if (!studentAns) return false;
+      const sArr = String(studentAns).split(',').map(s=>s.trim()).filter(s=>s).sort();
+      const tArr = String(teacherCorrect).split(',').map(s=>s.trim()).filter(s=>s).sort();
+      
+      if (sArr.length !== tArr.length) return false;
+      for (let i = 0; i < sArr.length; i++) {
+        if (sArr[i] !== tArr[i]) return false;
+      }
+      return true;
+    }
+
+    function renderStudentsDashboardGrid() {
+      const grid = document.getElementById('dashStudentsGrid');
+      grid.innerHTML = "";
+
+      examConfig.students.forEach(st => {
+        const record = virtualStudentAnswers[st] || { isSubmitted: false, answers: {} };
+        const ansLength = Object.keys(record.answers || {}).length;
+        const totalQ = examConfig.totalQuestions;
+        const progressPercent = totalQ > 0 ? Math.round((ansLength / totalQ) * 100) : 0;
+        
+        let statusColor = "border-slate-200 bg-white";
+        let statusBadge = `<span class="px-1.5 py-0.5 bg-slate-100 text-slate-500 rounded text-[9px] font-bold">미접속</span>`;
+
+        if (record.isSubmitted) {
+          statusColor = "border-emerald-200 bg-emerald-50/20";
+          statusBadge = `<span class="px-1.5 py-0.5 bg-emerald-500 text-white rounded text-[9px] font-bold">제출 완료</span>`;
+        } else if (ansLength > 0) {
+          statusColor = "border-sky-200 bg-sky-50/10";
+          statusBadge = `<span class="px-1.5 py-0.5 bg-sky-500 text-white rounded text-[9px] font-bold animate-pulse">응시 중</span>`;
+        }
+
+        const div = document.createElement('button');
+        div.onclick = () => selectStudentForDetail(st);
+        div.className = `p-3 border rounded-xl text-left transition flex items-center justify-between ${statusColor} hover:border-slate-400`;
+        div.innerHTML = `
+          <div>
+            <h5 class="text-xs font-bold text-slate-800">${st}</h5>
+            <p class="text-[9px] text-slate-400 mt-1">마킹진행: ${ansLength}/${totalQ} (${progressPercent}%)</p>
+          </div>
+          ${statusBadge}
+        `;
+        grid.appendChild(div);
+      });
+    }
+
+    function selectStudentForDetail(stName) {
+      activeDetailStudent = stName;
+      document.getElementById('noSelectedStudentGuide').classList.add('hidden');
+      
+      const panel = document.getElementById('studentDetailOMRParent');
+      panel.classList.remove('hidden');
+
+      const record = virtualStudentAnswers[stName] || { isSubmitted: false, answers: {} };
+      document.getElementById('detailStudentName').innerText = `${stName} 학생 OMR`;
+      
+      const ansLength = Object.keys(record.answers || {}).length;
+      const progressPercent = Math.round((ansLength / examConfig.totalQuestions) * 100);
+      document.getElementById('detailStudentProgress').innerText = `마킹률 ${progressPercent}% (${ansLength}/${examConfig.totalQuestions})`;
+
+      const sheet = document.getElementById('detailOMRSheet');
+      sheet.innerHTML = "";
+
+      examConfig.questions.forEach(q => {
+        const studentAns = (record.answers || {})[q.id] || "";
+        const savedAnswerList = studentAns ? String(studentAns).split(',').map(s=>s.trim()) : [];
+        const isCorrect = isCorrectAnswer(studentAns, q.correct);
+
+        let ansDisplay = "";
+        if (q.type === 'choice-5' || q.type === 'choice-4') {
+          const limit = q.type === 'choice-5' ? 5 : 4;
+          ansDisplay += `<div class="flex gap-1">`;
+          for (let n = 1; n <= limit; n++) {
+            const isMarked = savedAnswerList.includes(String(n));
+            ansDisplay += `
+              <span class="w-4 h-4 rounded-full border text-[9px] flex items-center justify-center font-bold ${isMarked ? 'bg-slate-900 border-slate-900 text-white font-mono' : 'border-slate-200 text-slate-300'}">
+                ${n}
+              </span>
+            `;
+          }
+          ansDisplay += `</div>`;
+        } else {
+          ansDisplay = `<span class="bg-slate-100 px-2 py-0.5 rounded text-slate-700 max-w-[120px] truncate font-semibold block">${studentAns || '(미입력)'}</span>`;
+        }
+
+        const isScored = (record.isSubmitted || examConfig.isTerminated) && studentAns;
+        const checkIcon = isScored 
+          ? (isCorrect ? '<i class="fa-solid fa-circle-check text-emerald-500 text-xs"></i>' : '<i class="fa-solid fa-circle-xmark text-rose-500 text-xs"></i>') 
+          : '<i class="fa-solid fa-hourglass text-slate-300"></i>';
+
+        const row = document.createElement('div');
+        row.className = "flex items-center justify-between p-2 hover:bg-slate-50 rounded-lg border-b border-slate-100";
+        row.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-500 w-4">${q.id}.</span>
+            ${checkIcon}
+            <span class="text-[9px] text-slate-400">(${q.score}점)</span>
+          </div>
+          ${ansDisplay}
+        `;
+        sheet.appendChild(row);
+      });
+    }
+
+    function closeStudentDetail() {
+      activeDetailStudent = null;
+      document.getElementById('studentDetailOMRParent').classList.add('hidden');
+      document.getElementById('noSelectedStudentGuide').classList.remove('hidden');
+    }
+
+    async function terminateExam() {
+      examConfig.isTerminated = true;
+      showToast("시험이 종료 및 마킹 잠금되었습니다.", "fa-ban");
+      appendLiveLog("🔴 시스템: 교사가 평가를 최종 마감하여 답안 마킹이 비활성화되었습니다.");
+      
+      examConfig.students.forEach(st => {
+        if (virtualStudentAnswers[st]) {
+          virtualStudentAnswers[st].isSubmitted = true;
+        }
+      });
+
+      // 📡 [구글 시트 연동 요청]
+      if (GAS_API_URL) {
+        showToast("구글 드라이브 마감 락을 활성화하는 중...", "fa-spinner");
+        const res = await callGasApi("terminateExam", {
+          classCode: examConfig.classCode,
+          examCode: examConfig.examCode
+        });
+        if (res.success) {
+          showToast("클라우드 일괄 강제 채점 동기화 완료!", "fa-cloud-arrow-up");
+        }
+      }
+
+      syncDashboardUI();
+      if (activeDetailStudent) {
+        selectStudentForDetail(activeDetailStudent);
+      }
+    }
+
+    // ==========================================
+    // (7) [교사 모드] 가상 구글 스프레드시트 렌더러
+    // ==========================================
+    function renderGoogleSheet() {
+      const headerRow = document.getElementById('sheetAnswerHeadersPlaceholder');
+      const tbody = document.getElementById('googleSheetRowsContainer');
+      const classAvgSpan = document.getElementById('sheetClassAvgSpan');
+      const compCountSpan = document.getElementById('sheetCompleteCountSpan');
+
+      let headerHtml = "";
+      for (let i = 1; i <= examConfig.totalQuestions; i++) {
+        headerHtml += `<th class="p-3 border-r border-slate-200 text-center bg-slate-100 font-bold w-16">[${i}번]<br><span class="text-[9px] text-sky-600 font-normal">(${examConfig.questions[i-1].score}점)</span></th>`;
+      }
+      headerRow.outerHTML = headerHtml;
+
+      tbody.innerHTML = "";
+      
+      const sortedStudents = [...examConfig.students].map(st => {
+        const record = virtualStudentAnswers[st] || { isSubmitted: false, answers: {} };
+        const score = calculateStudentScore(st);
+        return { name: st, record, score };
+      }).sort((a, b) => b.score - a.score);
+
+      let completeCount = 0;
+      let scoreSum = 0;
+
+      sortedStudents.forEach((studentObj, index) => {
+        const st = studentObj.name;
+        const record = studentObj.record;
+        const score = studentObj.score;
+
+        const isSub = record.isSubmitted || examConfig.isTerminated;
+        if (isSub) completeCount++;
+        scoreSum += score;
+
+        let correctCount = 0;
+        examConfig.questions.forEach(q => {
+          const ans = (record.answers || {})[q.id];
+          if (isCorrectAnswer(ans, q.correct)) {
+            correctCount++;
+          }
+        });
+
+        const now = new Date();
+        const dateStr = isSub ? `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${now.getMinutes()}` : "-";
+
+        let tr = document.createElement('tr');
+        tr.className = "border-b border-slate-200 hover:bg-slate-50 transition";
+        
+        let answersCellsHtml = "";
+        for (let i = 1; i <= examConfig.totalQuestions; i++) {
+          const ans = (record.answers || {})[i] || "";
+          const isCorrect = isCorrectAnswer(ans, examConfig.questions[i-1].correct);
+          
+          let cellStyle = "text-slate-500";
+          if (isSub) {
+            cellStyle = isCorrect ? "bg-emerald-50 text-emerald-700 font-bold" : "bg-rose-50 text-rose-600";
+          }
+
+          answersCellsHtml += `<td class="p-3 border-r border-slate-200 text-center ${cellStyle}">${ans || '-'}</td>`;
+        }
+
+        tr.innerHTML = `
+          <td class="p-3 border-r border-slate-200 text-center bg-slate-50 font-bold text-slate-400">${index + 1}</td>
+          <td class="p-3 border-r border-slate-200 text-slate-400 text-[10px]">${dateStr}</td>
+          <td class="p-3 border-r border-slate-200 font-bold text-slate-800">${st}</td>
+          <td class="p-3 border-r border-slate-200 text-center font-extrabold text-indigo-600 bg-indigo-50/30">${isSub ? score : '-'}</td>
+          <td class="p-3 border-r border-slate-200 text-center font-bold text-slate-700">${isSub ? `${correctCount}개` : '-'}</td>
+          <td class="p-3 border-r border-slate-200 text-center">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isSub ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800 animate-pulse'}">
+              ${isSub ? '완료됨' : '진행중'}
+            </span>
+          </td>
+          ${answersCellsHtml}
+        `;
+        tbody.appendChild(tr);
+      });
+
+      classAvgSpan.innerText = completeCount > 0 ? (scoreSum / completeCount).toFixed(1) : "0.0";
+      compCountSpan.innerText = completeCount;
+    }
+
+    function calculateStudentScore(stName) {
+      const record = virtualStudentAnswers[stName];
+      if (!record) return 0;
+      
+      let scoreSum = 0;
+      examConfig.questions.forEach(q => {
+        const studentAns = (record.answers || {})[q.id];
+        if (isCorrectAnswer(studentAns, q.correct)) {
+          scoreSum += q.score;
+        }
+      });
+      return scoreSum;
+    }
+
+    function downloadExcelMock() {
+      let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+      csvContent += "순위,이름,제출상태,점수,맞은개수\n";
+      
+      examConfig.students.forEach((st, idx) => {
+        const record = virtualStudentAnswers[st] || { isSubmitted: false, answers: {} };
+        const score = calculateStudentScore(st);
+        csvContent += `${idx+1},${st},${record.isSubmitted?'완료':'진행중'},${score},${Object.keys(record.answers).length}\n`;
+      });
+
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `5학년2반_모두의_OMR_결과.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast("결과 보고서 CSV 파일이 다운로드되었습니다.", "fa-file-excel");
+    }
+
+    // ==========================================
+    // (8) [학생 모드] 로그인 과정 핵심 제어
+    // ==========================================
+    let loginPhase = 1;
+
+    async function handleStudentLogin(event) {
+      event.preventDefault();
+      
+      const classCode = document.getElementById('loginClassCode').value.trim();
+      const stName = document.getElementById('loginStudentName').value.trim();
+      const examCode = document.getElementById('loginExamCode').value.trim();
+
+      if (loginPhase === 1) {
+        if (classCode !== examConfig.classCode) {
+          showToast("존재하지 않는 학급 코드입니다. (데모: 5002)", "fa-circle-xmark");
+          return;
+        }
+        
+        const matched = examConfig.students.some(s => s === stName);
+        if (!matched) {
+          showToast("학급 명단에 등록되지 않은 이름입니다.", "fa-circle-xmark");
+          return;
+        }
+
+        loginPhase = 2;
+        document.getElementById('examCodeContainer').classList.remove('hidden');
+        document.getElementById('loginSubmitBtn').innerHTML = '시험지 배포 받고 응시 시작하기 <i class="fa-solid fa-gamepad"></i>';
+        showToast(`${stName} 학생이 조회되었습니다. 시험코드를 쓰세요.`, "fa-user-check");
+        
+      } else if (loginPhase === 2) {
+        if (examCode !== examConfig.examCode) {
+          showToast("오늘 배포된 시험 코드가 아닙니다. (데모: 9924)", "fa-circle-xmark");
+          return;
+        }
+
+        // 📡 [구글 시트 연동 요청]
+        if (GAS_API_URL) {
+          showToast("구글 드라이브와 정합성 검사 중...", "fa-spinner");
+          const res = await checkGasExam(classCode, examCode);
+          if (res.success && res.exists) {
+            examConfig.title = res.title;
+            examConfig.totalQuestions = res.totalQuestions;
+            examConfig.isTerminated = res.isTerminated;
+            examConfig.students = res.students;
+          } else if (!res.success) {
+            showToast("구글 서버 인증 오류: " + res.error, "fa-circle-xmark");
+            return;
+          }
+        }
+
+        currentStudentUser = stName;
+
+        if (examConfig.isTerminated) {
+          showToast("시험이 마감되어 채점 결과를 전송합니다.", "fa-circle-check");
+          
+          const record = virtualStudentAnswers[currentStudentUser] || { answers: {} };
+          const score = calculateStudentScore(currentStudentUser);
+          let correctCount = 0;
+          examConfig.questions.forEach(q => {
+            const ans = record.answers[q.id];
+            if (isCorrectAnswer(ans, q.correct)) {
+              correctCount++;
+            }
+          });
+
+          document.getElementById('resultModalHeader').innerText = "내 최종 채점 리포트 📝";
+          document.getElementById('resultModalStudentMeta').innerText = `${currentStudentUser} 학생, 종료된 시험의 원점수 결과입니다.`;
+          document.getElementById('resultModalScore').innerText = score;
+          document.getElementById('resultModalCorrect').innerText = `${correctCount} / ${examConfig.totalQuestions} 문제`;
+          
+          document.getElementById('resultModalScoreCard').classList.remove('hidden');
+          document.getElementById('resultModalNotice').innerText = "※ 시험 종료에 따른 공정 채점 정보가 완전히 공지되었습니다.";
+          document.getElementById('resultModalNotice').className = "text-[10px] text-emerald-600 font-semibold bg-emerald-50 py-1.5 rounded-lg";
+
+          document.getElementById('studentResultModal').classList.remove('hidden');
+          return;
+        }
+
+        const record = virtualStudentAnswers[currentStudentUser];
+        if (record && record.isSubmitted) {
+          showToast("이미 제출 완료된 시험입니다. 시험 종료 전까지 결과를 대기 중입니다.", "fa-circle-info");
+          currentStudentUser = null;
+          return;
+        }
+
+        showToast("시험실에 성공적으로 입장했습니다. 마킹을 시작하세요!", "fa-circle-check");
+        switchView('student-exam');
+        buildStudentExamRoom();
+      }
+    }
+
+    // ==========================================
+    // (9) [학생 모드] 시험지 & OMR 스크롤 독립 분할 화면 구축
+    // ==========================================
+    function buildStudentExamRoom() {
+      document.getElementById('studentExamHeaderTitle').innerText = examConfig.title;
+      document.getElementById('studentExamHeaderMeta').innerText = `학급코드: ${examConfig.classCode} | 학생: ${currentStudentUser}`;
+      document.getElementById('studentPaperTitle').innerText = examConfig.title;
+      document.getElementById('studentPaperMetaName').innerText = currentStudentUser;
+
+      const paperContainer = document.getElementById('studentPaperQuestions');
+      paperContainer.innerHTML = "";
+
+      examConfig.questions.forEach(q => {
+        let optionsHtml = "";
+        if (q.type === 'choice-5' || q.type === 'choice-4') {
+          const limit = q.type === 'choice-5' ? 5 : 4;
+          const dummyOptions = [
+            "가장 올바른 곱셈 공식의 대입법",
+            "가중치를 소수 둘째자리까지 환산",
+            "단위 정렬 후 0.4 배를 연산한 분수",
+            "소수점 뒤 자리수의 덧셈 가산 법칙",
+            "전체 면적 계산 방식의 대칭 소수"
+          ];
+          optionsHtml += `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2.5 pl-4 text-slate-500 font-medium">`;
+          for (let o = 1; o <= limit; o++) {
+            optionsHtml += `<div>①②③④⑤`[o] + ` ${dummyOptions[o-1]}</div>`;
+          }
+          optionsHtml += `</div>`;
+        } else {
+          optionsHtml += `<div class="mt-3 pl-4 text-emerald-600 font-bold"><i class="fa-solid fa-square-pen"></i> 주관식: 오른쪽 OMR 카드 입력 칸에 정답을 직접 쓰세요.</div>`;
+        }
+
+        paperContainer.innerHTML += `
+          <div class="border-b border-slate-100 pb-5">
+            <h4 class="font-extrabold text-slate-800 text-sm flex items-start gap-1">
+              <span class="text-emerald-500 font-mono">[문항 ${q.id}]</span>
+              <span>${q.text}</span>
+              <span class="ml-2 px-1.5 py-0.5 bg-sky-50 text-sky-600 rounded text-[10px] font-bold font-sans">${q.score}점</span>
+            </h4>
+            ${optionsHtml}
+          </div>
+        `;
+      });
+
+      const omrContainer = document.getElementById('omrCardsListContainer');
+      omrContainer.innerHTML = "";
+
+      examConfig.questions.forEach(q => {
+        const studentRecord = virtualStudentAnswers[currentStudentUser] || { answers: {} };
+        const savedAnswer = studentRecord.answers[q.id] || "";
+        const savedAnswerList = savedAnswer ? String(savedAnswer).split(',').map(s=>s.trim()) : [];
+
+        let inputAreaHtml = "";
+        if (q.type === 'choice-5' || q.type === 'choice-4') {
+          const limit = q.type === 'choice-5' ? 5 : 4;
+          inputAreaHtml += `<div class="flex gap-2">`;
+          for (let n = 1; n <= limit; n++) {
+            const isMarked = savedAnswerList.includes(String(n));
+            inputAreaHtml += `
+              <button onclick="studentToggleChoice(${q.id}, ${n})" id="stOmr_${q.id}_${n}" class="w-8 h-8 rounded-full border-2 text-xs font-black transition flex items-center justify-center ${isMarked ? 'bg-slate-900 border-slate-900 text-white font-mono shadow-md' : 'border-slate-300 text-slate-600 hover:bg-slate-100'}" ${examConfig.isTerminated ? 'disabled' : ''}>
+                ${n}
+              </button>
+            `;
+          }
+          inputAreaHtml += `</div>`;
+        } else {
+          inputAreaHtml += `
+            <input type="text" id="stOmrText_${q.id}" oninput="studentMarkSubjective(${q.id}, this.value)" value="${savedAnswer}" placeholder="답안 입력 후 빈 곳을 누르세요" class="w-full text-xs px-3 py-2 rounded-xl border-2 border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-400 font-bold text-slate-800" ${examConfig.isTerminated ? 'disabled' : ''}>
+          `;
+        }
+
+        omrContainer.innerHTML += `
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col gap-2">
+            <div class="flex justify-between items-center">
+              <span class="text-xs font-bold text-slate-700">${q.id}번 문항 <span class="text-sky-600 font-mono">(${q.score}점)</span></span>
+              <span class="text-[9px] text-slate-400 font-bold">${q.type === 'subjective' ? '✏️ 주관식' : '⑤ 객관식 복수마킹'}</span>
+            </div>
+            ${inputAreaHtml}
+          </div>
+        `;
+      });
+
+      syncStudentOmrStickyIndicators();
+
+      if (examConfig.isTerminated) {
+        showToast("이미 종료된 시험입니다. 마킹 수정이 불가능합니다.", "fa-ban");
+        document.getElementById('studentExitBtn').innerText = "시험 종료 퇴장";
+      }
+    }
+
+    async function studentToggleChoice(qId, val) {
+      if (examConfig.isTerminated) return;
+
+      const record = virtualStudentAnswers[currentStudentUser];
+      let currentVals = record.answers[qId] ? String(record.answers[qId]).split(',').map(s=>s.trim()).filter(s=>s) : [];
+      const valStr = String(val);
+
+      if (currentVals.includes(valStr)) {
+        currentVals = currentVals.filter(v => v !== valStr);
+      } else {
+        currentVals.push(valStr);
+      }
+
+      currentVals.sort((a,b)=>parseInt(a)-parseInt(b));
+      
+      if (currentVals.length === 0) {
+        delete record.answers[qId];
+      } else {
+        record.answers[qId] = currentVals.join(',');
+      }
+
+      const limit = examConfig.questions.find(q=>q.id===qId).type === 'choice-5' ? 5 : 4;
+      for (let n = 1; n <= limit; n++) {
+        const btn = document.getElementById(`stOmr_${qId}_${n}`);
+        if (btn) {
+          if (currentVals.includes(String(n))) {
+            btn.className = "w-8 h-8 rounded-full border-2 text-xs font-black transition flex items-center justify-center bg-slate-900 border-slate-900 text-white font-mono shadow-md";
+          } else {
+            btn.className = "w-8 h-8 rounded-full border-2 text-xs font-black transition flex items-center justify-center border-slate-300 text-slate-600 hover:bg-slate-100";
+          }
+        }
+      }
+
+      appendLiveLog(`📡 마킹 신호: ${currentStudentUser} 학생이 [${qId}번] 문항의 마킹을 [${record.answers[qId] || '전체 해제'}]로 업데이트했습니다.`);
+      syncStudentOmrStickyIndicators();
+      syncDashboardUI();
+
+      // 📡 [구글 시트 연동 요청]
+      if (GAS_API_URL) {
+        callGasApi("saveAnswer", {
+          classCode: examConfig.classCode,
+          examCode: examConfig.examCode,
+          studentName: currentStudentUser,
+          questionId: qId,
+          answer: record.answers[qId] || ""
+        });
+      }
+    }
+
+    async function studentMarkSubjective(qId, val) {
+      if (examConfig.isTerminated) return;
+
+      const record = virtualStudentAnswers[currentStudentUser];
+      if (val.trim() === "") {
+        delete record.answers[qId];
+      } else {
+        record.answers[qId] = val;
+      }
+
+      appendLiveLog(`📡 입력 동기화: ${currentStudentUser} 학생이 [${qId}번] 주관식 정답에 [${val}]을(를) 기입 중입니다.`);
+      syncStudentOmrStickyIndicators();
+      syncDashboardUI();
+
+      // 📡 [구글 시트 연동 요청]
+      if (GAS_API_URL) {
+        callGasApi("saveAnswer", {
+          classCode: examConfig.classCode,
+          examCode: examConfig.examCode,
+          studentName: currentStudentUser,
+          questionId: qId,
+          answer: val
+        });
+      }
+    }
+
+    function syncStudentOmrStickyIndicators() {
+      const parent = document.getElementById('omrStickyIndicators');
+      parent.innerHTML = "";
+
+      const record = virtualStudentAnswers[currentStudentUser] || { answers: {} };
+      let emptyCount = 0;
+
+      for (let i = 1; i <= examConfig.totalQuestions; i++) {
+        const hasValue = record.answers[i] !== undefined && record.answers[i] !== "";
+        if (!hasValue) emptyCount++;
+
+        const dot = document.createElement('span');
+        dot.className = `w-5.5 h-5.5 rounded-lg text-[9px] font-bold flex items-center justify-center transition-all ${hasValue ? 'bg-emerald-500 text-white shadow-sm' : 'bg-slate-200 text-slate-500'}`;
+        dot.innerText = i;
+        parent.appendChild(dot);
+      }
+
+      const emptyBadge = document.getElementById('omrAlertEmptyCount');
+      if (emptyCount > 0) {
+        emptyBadge.className = "text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full font-bold";
+        emptyBadge.innerText = `${emptyCount}개 미입력`;
+      } else {
+        emptyBadge.className = "text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold";
+        emptyBadge.innerText = "모두 완벽히 입력함!";
+      }
+    }
+
+    // ==========================================
+    // (10) [학생 모드] 최종 답안 제출 및 나가기
+    // ==========================================
+    function submitFullExam() {
+      const record = virtualStudentAnswers[currentStudentUser];
+      
+      let emptyCount = 0;
+      for (let i = 1; i <= examConfig.totalQuestions; i++) {
+        if (!(record.answers || {})[i]) emptyCount++;
+      }
+
+      const proceedSubmit = async () => {
+        record.isSubmitted = true;
+        appendLiveLog(`🚨 시험 완료 수합: ${currentStudentUser} 학생이 평가를 최종 마감하여 답안을 고정했습니다.`);
+
+        // 📡 [구글 시트 최종 전송 및 자동 채점 요청]
+        if (GAS_API_URL) {
+          showToast("구글 클라우드로 최종 답안지를 채점하는 중...", "fa-spinner");
+          const res = await callGasApi("submitExam", {
+            classCode: examConfig.classCode,
+            examCode: examConfig.examCode,
+            studentName: currentStudentUser
+          });
+          if (res.success) {
+            showToast("구글 스프레드시트에 자동 채점이 완료되었습니다!", "fa-cloud-arrow-up");
+          }
+        }
+
+        syncDashboardUI();
+
+        const score = calculateStudentScore(currentStudentUser);
+        let correctCount = 0;
+        examConfig.questions.forEach(q => {
+          const ans = (record.answers || {})[q.id];
+          if (isCorrectAnswer(ans, q.correct)) {
+            correctCount++;
+          }
+        });
+
+        if (examConfig.isTerminated) {
+          document.getElementById('resultModalHeader').innerText = "내 최종 채점 리포트 📝";
+          document.getElementById('resultModalStudentMeta').innerText = `${currentStudentUser} 학생, 모든 답안을 무사히 전송했습니다.`;
+          document.getElementById('resultModalScore').innerText = score;
+          document.getElementById('resultModalCorrect').innerText = `${correctCount} / ${examConfig.totalQuestions} 문제`;
+          document.getElementById('resultModalScoreCard').classList.remove('hidden');
+          document.getElementById('resultModalNotice').innerText = "※ 시험이 종료되어 원점수 채점 결과가 공개되었습니다.";
+          document.getElementById('resultModalNotice').className = "text-[10px] text-emerald-600 font-semibold bg-emerald-50 py-1.5 rounded-lg";
+        } else {
+          document.getElementById('resultModalHeader').innerHTML = "답안지 전송 완료!<br>수고하셨습니다 👏";
+          document.getElementById('resultModalStudentMeta').innerText = `${currentStudentUser} 학생의 소중한 답안지가 실시간 자동 동기화 저장되었습니다.`;
+          
+          document.getElementById('resultModalScoreCard').classList.add('hidden');
+          document.getElementById('resultModalNotice').innerText = "※ 답안 제출 완료! 시험이 완전히 종료된 이후에 결과(점수) 조회가 가능합니다.";
+          document.getElementById('resultModalNotice').className = "text-[10px] text-amber-600 font-semibold bg-amber-50 py-1.5 rounded-lg";
+        }
+
+        document.getElementById('studentResultModal').classList.remove('hidden');
+      };
+
+      if (emptyCount > 0 && !examConfig.isTerminated) {
+        showCustomConfirm(
+          "미입력 문항 알림",
+          `아직 마킹하지 않은 문항이 <strong class="text-rose-500">${emptyCount}개</strong> 남아있습니다!<br>이대로 시험을 완료하고 제출할까요?<br><span class="text-[10px] text-slate-400">(제출 후에는 답안 변경이 불가능합니다.)</span>`,
+          proceedSubmit
+        );
+      } else if (!examConfig.isTerminated) {
+        showCustomConfirm(
+          "최종 제출 확인",
+          "모든 문항의 마킹을 정상적으로 완료하였습니다!<br>정말 최종 제출하시겠습니까?",
+          proceedSubmit
+        );
+      } else {
+        proceedSubmit();
+      }
+    }
+
+    function exitExamToHome() {
+      document.getElementById('studentResultModal').classList.add('hidden');
+      loginPhase = 1;
+      currentStudentUser = null;
+      goToHome();
+    }
+
+    // ==========================================
+    // (11) [공통] 브라우저 Confirm 차단 해제용 커스텀 모달 핸들러
+    // ==========================================
+    let customConfirmCallback = null;
+
+    function showCustomConfirm(title, message, onConfirm) {
+      document.getElementById('confirmModalTitle').innerText = title;
+      document.getElementById('confirmModalMessage').innerHTML = message;
+      customConfirmCallback = onConfirm;
+      document.getElementById('customConfirmModal').classList.remove('hidden');
+    }
+
+    function closeCustomConfirm(proceed) {
+      document.getElementById('customConfirmModal').classList.add('hidden');
+      if (proceed && customConfirmCallback) {
+        customConfirmCallback();
+      }
+      customConfirmCallback = null;
+    }
+  </script>
+</body>
+</html>
